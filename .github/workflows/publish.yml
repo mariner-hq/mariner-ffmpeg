@@ -1,0 +1,54 @@
+# mariner-ffmpeg — publish workflow.
+#
+# Builds the static ffmpeg + ffprobe artifact (this repo's Dockerfile) and
+# pushes it to GHCR as `ghcr.io/mariner-hq/mariner-ffmpeg:<version>`.
+#
+# This runs RARELY — manually, or whenever the ffmpeg pin is bumped. The
+# mariner repo's publish workflow does NOT depend on this workflow running;
+# it only requires the artifact image to exist (run this once per ffmpeg
+# version before the first app publish). The app Dockerfile pulls the
+# binaries from this image via `COPY --from`, so app publishes never
+# recompile ffmpeg. The same artifact later feeds the single-binary tarball
+# (MAR-040).
+
+name: Publish FFmpeg Artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg_version:
+        description: "FFmpeg version to build (e.g. 9.0.1)"
+        required: true
+        default: "9.0.1"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-ffmpeg:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push FFmpeg Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/mariner-hq/mariner-ffmpeg:${{ github.event.inputs.ffmpeg_version }}
+          build-args: |
+            FFMPEG_VERSION=${{ github.event.inputs.ffmpeg_version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

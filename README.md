@@ -1,0 +1,41 @@
+# mariner-ffmpeg
+
+Static FFmpeg artifact for the [Mariner](https://github.com/mariner-hq/mariner)
+distribution pipeline.
+
+Builds `ffmpeg` + `ffprobe` from upstream source (ffmpeg.org tarball,
+sha256-pinned) with the codec/hwaccel set Mariner needs — `libx264` (HLS
+ladder), NVENC (`h264_nvenc`/`hevc_nvenc`), AV1 decode (`dav1d`), broad
+decode (h264/hevc/vp9/mpeg2…) — and publishes them as a scratch image on
+GHCR: `ghcr.io/mariner-hq/mariner-ffmpeg:<version>`.
+
+Mariner's root `Dockerfile` pulls the binaries out of this image via a
+`COPY --from` pass-through stage, so the ffmpeg compile never runs during
+app publishes. The same artifact later feeds the single-binary tarball
+(MAR-040).
+
+## Publish
+
+Run the **Publish FFmpeg Artifact** workflow manually
+(`Actions → Publish FFmpeg Artifact → Run workflow`), entering the version
+to build. This runs rarely — per ffmpeg version, or whenever the version
+pin in the `Dockerfile` is bumped.
+
+## Local build
+
+```sh
+docker build --build-arg FFMPEG_VERSION=9.0.1 \
+  -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
+```
+
+## Why source-built?
+
+Debian's ffmpeg package drags in ~430MB of codec libraries; third-party
+static builds (johnvansickle, BtbN) either lack NVENC or hand the supply
+chain to someone else. Building from the pinned upstream tarball keeps the
+binary fully origin-trusted with exactly the feature set we need.
+
+Known gaps (follow-ups, not blockers): vaapi/vdpau hwaccel — Debian trixie
+ships no static libva/vdpau, so they are not linked; cuda hwaccel decode —
+needs the CUDA SDK at build time (NVENC *encode* works via
+nv-codec-headers).
