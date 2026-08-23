@@ -23,11 +23,11 @@
 # fully origin-trusted with exactly the feature set we need.
 #
 # Known gaps (follow-ups, not blockers):
-#   • vaapi/vdpau hwaccel — Debian trixie ships no static libva/vdpau, so
-#     they are not linked; `[trickplay] hwaccel` falls back to software
-#     decode for those mechanisms. Add source-built libva later if needed.
+#   • VAAPI is now bundled — source-built libva (static) because Debian
+#     trixie ships no static libva (see the libva stage below).
 #   • cuda hwaccel decode — needs the CUDA SDK at build time (same as
-#     Debian's ffmpeg today); NVENC *encode* works via nv-codec-headers.
+#     Debian's ffmpeg today); NVENC *encode* works via nv-codec-headers, and
+#     NVENC/VDPAU decode aren't needed by Mariner.
 
 FROM debian:trixie-slim AS builder
 
@@ -42,6 +42,9 @@ ARG DAV1D_VERSION=1.5.4
 ARG DAV1D_SHA256=a1d5b63d2d38ec9bd03acf643caa51fa22edd1e89c5a109c4807717216bbec07
 # NVENC header set (https://github.com/FFmpeg/nv-codec-headers).
 ARG NV_CODEC_HEADERS_VERSION=13.1.15.0
+# libva  --  VAAPI (AMD/Intel iGPU encode + decode).
+ARG LIBVA_VERSION=2.22.0
+ARG LIBVA_SHA256=e3da2250654c8d52b3f59f8cb3f3d8e7fb1a2ee64378dbc400fbc5663de7edb8
 
 # Toolchain + static codec libraries. The *-dev packages ship static
 # archives, so `pkg-config --static` links them in: the resulting ffmpeg is
@@ -56,6 +59,7 @@ RUN apt-get update \
         build-essential pkg-config nasm yasm \
         meson ninja-build python3 \
         libx264-dev libx265-dev libnuma-dev \
+        libdrm-dev \
         libmp3lame-dev libopus-dev libvorbis-dev \
         ca-certificates curl \
     && sed -i 's/-lgcc_s/-lgcc/g' /usr/lib/x86_64-linux-gnu/pkgconfig/x265.pc \
@@ -71,6 +75,22 @@ RUN curl -fsSL \
         --prefix=/ffbuild/prefix --libdir=lib \
         --default-library=static --buildtype=release \
     && ninja -C /tmp/dav1d-build install
+
+# libva  --  VAAPI (AMD/Intel iGPU encode + decode). Debian trixie ships no
+# static libva, so it is built from source as a static library, pinned to an
+# upstream intel/libva release tarball (sha256-verified). libva-drm (the DRM
+# backend Mariner uses, `-vaapi_device /dev/dri/renderD*`) builds with it, and
+# libva is GPL-compatible so the artifact's GPLv3 story is unchanged.
+RUN curl -fsSL \
+        "https://github.com/intel/libva/releases/download/${LIBVA_VERSION}/libva-${LIBVA_VERSION}.tar.bz2" \
+        -o /tmp/libva.tar.bz2 \
+    && echo "${LIBVA_SHA256}  /tmp/libva.tar.bz2" | sha256sum -c - \
+    && tar -xjf /tmp/libva.tar.bz2 -C /tmp \
+    && meson setup "/tmp/libva-${LIBVA_VERSION}" /tmp/libva-build \
+        --prefix=/ffbuild/prefix --libdir=lib \
+        --default-library=static --buildtype=release \
+        -Dwith_glx=no -Dwith_wayland=no -Dwith_x11=no -Dwith_drm=yes \
+    && ninja -C /tmp/libva-build install
 
 # NVENC headers (FFmpeg's own repo). The NVIDIA driver's libnvidia-encode /
 # libcuda are dlopen'd at runtime from the host — never bundled in the image.
@@ -100,6 +120,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig ./configure \
         --enable-libx264 --enable-libx265 \
         --enable-libdav1d --enable-libmp3lame --enable-libopus --enable-libvorbis \
         --enable-nvenc --enable-ffnvcodec \
+        --enable-vaapi --enable-libdrm \
         --extra-ldflags="-static" \
         --extra-libs="-lpthread -lm -lnuma -lstdc++" \
     && make -j"$(nproc)" \

@@ -5,7 +5,7 @@ distribution pipeline.
 
 Builds `ffmpeg` + `ffprobe` from upstream source (ffmpeg.org tarball,
 sha256-pinned) with the codec/hwaccel set Mariner needs — `libx264` (HLS
-ladder), NVENC (`h264_nvenc`/`hevc_nvenc`), AV1 decode (`dav1d`), broad
+ladder), NVENC (`h264_nvenc`/`hevc_nvenc`), VAAPI (`h264_vaapi`, Intel/AMD iGPU), AV1 decode (`dav1d`), broad
 decode (h264/hevc/vp9/mpeg2…) — and publishes them as a scratch image on
 GHCR: `ghcr.io/mariner-hq/mariner-ffmpeg:<version>`.
 
@@ -35,7 +35,7 @@ static builds (johnvansickle, BtbN) either lack NVENC or hand the supply
 chain to someone else. Building from the pinned upstream tarball keeps the
 binary fully origin-trusted with exactly the feature set we need.
 
-Known gaps (follow-ups, not blockers): vaapi/vdpau hwaccel — Debian trixie
-ships no static libva/vdpau, so they are not linked; cuda hwaccel decode —
-needs the CUDA SDK at build time (NVENC *encode* works via
-nv-codec-headers).
+Known gaps (follow-ups, not blockers): cuda hwaccel decode — needs the CUDA
+SDK at build time (NVENC *encode* works via nv-codec-headers); vdpau is
+not linked. VAAPI is now bundled via source-built libva (static, because
+Debian trixie ships no static libva).
