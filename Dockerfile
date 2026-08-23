@@ -91,7 +91,8 @@ RUN curl -fsSL \
     && meson setup /tmp/libva-build "/tmp/libva-${LIBVA_VERSION}" \
         --prefix=/ffbuild/prefix --libdir=lib \
         --default-library=static --buildtype=release \
-        -Dwith_glx=no -Dwith_wayland=no -Dwith_x11=no -Dwith_drm=yes \
+        -Ddisable_drm=false -Dwith_glx=no -Dwith_wayland=no -Dwith_x11=no \
+        -Denable_docs=false \
     && ninja -C /tmp/libva-build install
 
 # NVENC headers (FFmpeg's own repo). The NVIDIA driver's libnvidia-encode /
