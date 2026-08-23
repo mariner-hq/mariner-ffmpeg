@@ -88,6 +88,7 @@ RUN curl -fsSL \
         -o /tmp/libva.tar.bz2 \
     && echo "${LIBVA_SHA256}  /tmp/libva.tar.bz2" | sha256sum -c - \
     && tar -xjf /tmp/libva.tar.bz2 -C /tmp \
+    && sed -i 's/\bshared_library(/both_libraries(/g' "/tmp/libva-${LIBVA_VERSION}/va/meson.build" \
     && meson setup /tmp/libva-build "/tmp/libva-${LIBVA_VERSION}" \
         --prefix=/ffbuild/prefix --libdir=lib \
         --default-library=static --buildtype=release \
@@ -125,7 +126,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
         --enable-nvenc --enable-ffnvcodec \
         --enable-vaapi --enable-libdrm \
         --extra-ldflags="-static" \
-        --extra-libs="-lpthread -lm -lnuma -lstdc++" \
+        --extra-libs="-lpthread -ldl -lm -lnuma -lstdc++" \
     && make -j"$(nproc)" \
     && make install \
     # (ENV/ARG both can't expand in a COPY source path) stage the license at a
