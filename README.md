@@ -17,16 +17,21 @@ app publishes. The same artifact later feeds the single-binary tarball
 ## Publish
 
 Run the **Publish FFmpeg Artifact** workflow manually
-(`Actions → Publish FFmpeg Artifact → Run workflow`), entering the version
-to build. This runs rarely — per ffmpeg version, or whenever the version
-pin in the `Dockerfile` is bumped.
+(`Actions → Publish FFmpeg Artifact → Run workflow`). The workflow just
+builds the `Dockerfile` and pushes `ghcr.io/mariner-hq/mariner-ffmpeg:<version>`.
+This runs rarely — per ffmpeg version, or whenever the version/sha256 pins
+in the `Dockerfile` are bumped. There are no build args: every pin (ffmpeg
+version + sha, dav1d, nv-codec-headers, libva) is a hardcoded `ENV` value in
+the Dockerfile, so changing any of them is a code change, never a build input.
 
 ## Local build
 
 ```sh
-docker build --build-arg FFMPEG_VERSION=9.0.1 \
-  -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
+docker build -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
 ```
+No build args — every version/sha256 pin is an `ENV` in the `Dockerfile`.
+Change a pin by editing the Dockerfile; the build then fails loudly if a
+tarball doesn't match its pinned digest.
 
 ## Why source-built?
 

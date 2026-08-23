@@ -15,11 +15,6 @@ name: Publish FFmpeg Artifact
 
 on:
   workflow_dispatch:
-    inputs:
-      ffmpeg_version:
-        description: "FFmpeg version to build (e.g. 9.0.1)"
-        required: true
-        default: "9.0.1"
 
 permissions:
   contents: read
@@ -31,6 +26,14 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      # The ffmpeg version is pinned as `ENV FFMPEG_VERSION=<v>` in the
+      # Dockerfile (build inputs are code now — no args). Read it so the GHCR
+      # tag can't drift from the pin.
+      - name: Read pinned ffmpeg version
+        id: pin
+        run: |
+          echo "value=$(grep -E '^ENV FFMPEG_VERSION=' Dockerfile | head -n1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -47,8 +50,6 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/mariner-hq/mariner-ffmpeg:${{ github.event.inputs.ffmpeg_version }}
-          build-args: |
-            FFMPEG_VERSION=${{ github.event.inputs.ffmpeg_version }}
+          tags: ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

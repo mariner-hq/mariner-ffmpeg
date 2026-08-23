@@ -11,9 +11,11 @@
 # compile never runs during app publishes; the same artifact later feeds the
 # single-binary tarball (MAR-040).
 #
-# Build/publish (see .github/workflows/publish.yml):
-#   docker build --build-arg FFMPEG_VERSION=9.0.1 \
-#     -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
+# All build inputs are hardcoded as ENV in this Dockerfile (versions and
+# sha256 digests). They are NOT build args — change a pin by editing the ENV
+# line here (code), never by --build-arg. Build/publish (see
+# .github/workflows/publish.yml):
+#   docker build -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
 #   docker push ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1
 #
 # Why source-built instead of a distro/third-party binary: Debian's ffmpeg
@@ -31,20 +33,20 @@
 
 FROM debian:trixie-slim AS builder
 
-ARG FFMPEG_VERSION=9.0.1
+ENV FFMPEG_VERSION=9.0.1
 # sha256 of https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz.
 # ffmpeg.org publishes GPG .asc signatures but no sha256 files, so the
 # digest is pinned here — bump it together with FFMPEG_VERSION.
-ARG FFMPEG_SHA256=cf38e0e28c7e5605942c4a77755349b0145804a397af37eb1fb4c77cb237f635
+ENV FFMPEG_SHA256=cf38e0e28c7e5605942c4a77755349b0145804a397af37eb1fb4c77cb237f635
 # AV1 decoder (https://code.videolan.org/videolan/dav1d) — Debian's
 # libdav1d-dev ships no static archive, so it is built from source.
-ARG DAV1D_VERSION=1.5.4
-ARG DAV1D_SHA256=a1d5b63d2d38ec9bd03acf643caa51fa22edd1e89c5a109c4807717216bbec07
+ENV DAV1D_VERSION=1.5.4
+ENV DAV1D_SHA256=a1d5b63d2d38ec9bd03acf643caa51fa22edd1e89c5a109c4807717216bbec07
 # NVENC header set (https://github.com/FFmpeg/nv-codec-headers).
-ARG NV_CODEC_HEADERS_VERSION=13.1.15.0
+ENV NV_CODEC_HEADERS_VERSION=13.1.15.0
 # libva  --  VAAPI (AMD/Intel iGPU encode + decode).
-ARG LIBVA_VERSION=2.22.0
-ARG LIBVA_SHA256=e3da2250654c8d52b3f59f8cb3f3d8e7fb1a2ee64378dbc400fbc5663de7edb8
+ENV LIBVA_VERSION=2.22.0
+ENV LIBVA_SHA256=e3da2250654c8d52b3f59f8cb3f3d8e7fb1a2ee64378dbc400fbc5663de7edb8
 
 # Toolchain + static codec libraries. The *-dev packages ship static
 # archives, so `pkg-config --static` links them in: the resulting ffmpeg is
@@ -125,7 +127,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig ./configure \
         --extra-libs="-lpthread -lm -lnuma -lstdc++" \
     && make -j"$(nproc)" \
     && make install \
-    # COPY cannot expand ARGs in its source path, so stage the license at a
+    # (ENV/ARG both can't expand in a COPY source path) stage the license at a
     # fixed location for the runtime stage below.
     && cp COPYING.GPLv3 /ffbuild/COPYING.GPLv3
 
