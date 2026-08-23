@@ -27,7 +27,7 @@ RUN apt-get update \
         build-essential pkg-config nasm yasm meson ninja-build python3 \
         libx264-dev libx265-dev libnuma-dev \
         libmp3lame-dev libopus-dev libvorbis-dev \
-        libva-dev libdrm-dev \
+        libva-dev libdrm-dev libvpl-dev \
         ca-certificates curl \
     && sed -i 's/-lgcc_s/-lgcc/g' /usr/lib/x86_64-linux-gnu/pkgconfig/x265.pc \
     && rm -rf /var/lib/apt/lists/*
@@ -64,6 +64,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
         --enable-libx264 --enable-libx265 \
         --enable-libdav1d --enable-libmp3lame --enable-libopus --enable-libvorbis \
         --enable-nvenc --enable-ffnvcodec \
+        --enable-libvpl \
         --enable-vaapi --enable-libdrm --enable-pic \
     && make -j"$(nproc)" \
     && make install \
@@ -74,7 +75,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
 FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libva2 libva-drm2 mesa-va-drivers libdrm2 \
+        libva2 libva-drm2 mesa-va-drivers libdrm2 libvpl2 \
         libmp3lame0 libopus0 libvorbis0a libvorbisenc2 libx264-164 libx265-215 \
     && rm -rf /var/lib/apt/lists/*
 
