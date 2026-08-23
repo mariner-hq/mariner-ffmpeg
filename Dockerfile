@@ -140,8 +140,11 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
 #    it has no shared libraries at all. NVENC works on scratch because it talks
 #    straight to the kernel /dev/nvidia* fds. A slim Debian base carries the
 #    Mesa driver + libva DRM backend these binaries load during encode/decode.
+#    trixie base: bookworm ships mesa 22, whose radeonsi VA driver cannot attach to
+#    RDNA3 (Radeon 7000) nodes (libva fails with "Failed to initialise VAAPI
+#    connection: -1"); trixie brings mesa 24 with working RDNA3 VAAPI.
 #    The static ffmpeg binary itself still ships unchanged.
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libva2 libva-drm2 mesa-va-drivers libdrm2 libudev1 \
