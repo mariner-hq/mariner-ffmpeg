@@ -88,7 +88,7 @@ RUN curl -fsSL \
         -o /tmp/libva.tar.bz2 \
     && echo "${LIBVA_SHA256}  /tmp/libva.tar.bz2" | sha256sum -c - \
     && tar -xjf /tmp/libva.tar.bz2 -C /tmp \
-    && meson setup "/tmp/libva-${LIBVA_VERSION}" /tmp/libva-build \
+    && meson setup /tmp/libva-build "/tmp/libva-${LIBVA_VERSION}" \
         --prefix=/ffbuild/prefix --libdir=lib \
         --default-library=static --buildtype=release \
         -Dwith_glx=no -Dwith_wayland=no -Dwith_x11=no -Dwith_drm=yes \
@@ -113,7 +113,7 @@ WORKDIR /tmp/ffmpeg-${FFMPEG_VERSION}
 # binaries run on any Linux — including the scratch runtime stage below and
 # any future single-binary tarball host. PKG_CONFIG_PATH picks up the
 # source-built dav1d.
-RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig ./configure \
+RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig ./configure \
         --prefix=/ffbuild/prefix \
         --pkg-config-flags="--static" \
         --disable-doc --disable-debug --disable-ffplay \
