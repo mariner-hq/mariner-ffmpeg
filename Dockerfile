@@ -112,8 +112,9 @@ RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
 
 WORKDIR /tmp/ffmpeg-${FFMPEG_VERSION}
 # `-static` makes the final link fully static (glibc included) so the
-# binaries run on any Linux — including the scratch runtime stage below and
-# any future single-binary tarball host. PKG_CONFIG_PATH picks up the
+# binaries run on any Linux, needing no codec libraries beyond the Mesa VA
+# driver libs the runtime image carries for VAAPI (NVENC talks straight to the
+# kernel fds, so it needs nothing extra). PKG_CONFIG_PATH picks up the
 # source-built dav1d.
 RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig ./configure \
         --prefix=/ffbuild/prefix \
@@ -133,10 +134,18 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
     # fixed location for the runtime stage below.
     && cp COPYING.GPLv3 /ffbuild/COPYING.GPLv3
 
-# ── Runtime: just the two binaries + the GPLv3 license (tiny scratch image).
-#    Each COPY is its own layer; both stay well under Cloudflare's 100MB
-#    proxy upload cap when this image is pushed to the Gitea registry.
-FROM scratch
+# ── Runtime: ffmpeg/ffprobe + the Mesa VA runtime libs VAAPI needs.
+#    VAAPI (AMD/Intel) is NOT like NVENC: libva dlopens the Mesa VA driver
+#    (radeonsi_drv_video.so) at runtime, so a scratch image cannot do VAAPI —
+#    it has no shared libraries at all. NVENC works on scratch because it talks
+#    straight to the kernel /dev/nvidia* fds. A slim Debian base carries the
+#    Mesa driver + libva DRM backend these binaries load during encode/decode.
+#    The static ffmpeg binary itself still ships unchanged.
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libva2 libva-drm2 mesa-va-drivers libdrm2 libudev1 \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /ffbuild/prefix/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=builder /ffbuild/prefix/bin/ffprobe /usr/local/bin/ffprobe
