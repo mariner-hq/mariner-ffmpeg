@@ -3,12 +3,15 @@
 # Static FFmpeg artifact for Mariner. Ships ffmpeg + ffprobe with the codec and
 # hwaccel set Mariner needs. VAAPI (AMD/Intel) uses Debian's libva + Mesa VA
 # driver — a distro-QA'd, matched pair (no source build, no fragile ABI math).
-# NVENC works via nv-codec-headers (talks to host /dev/nvidia* fds).
+# NVENC encode AND CUVID/NVDEC decode work via nv-codec-headers (talks to host
+# /dev/nvidia* fds — no CUDA SDK needed at build time, the driver libs come
+# from the host at runtime, same as NVENC).
 #
 # Pinned from upstream, sha256-verified : ffmpeg, dav1d, nv-codec-headers.
 # Build/publish: docker build -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 . && push
 #
-# Known gaps: cuda hwaccel decode (needs CUDA SDK at build time); vdpau not linked.
+# Known gaps: vdpau not linked; CUDA *filters* (scale_cuda/tonemap_cuda) need
+# the CUDA SDK at build time and are out of scope.
 
 FROM debian:trixie-slim AS builder
 
@@ -64,6 +67,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
         --enable-libx264 --enable-libx265 \
         --enable-libdav1d --enable-libmp3lame --enable-libopus --enable-libvorbis \
         --enable-nvenc --enable-ffnvcodec \
+        --enable-cuvid --enable-nvdec \
         --enable-libvpl \
         --enable-vaapi --enable-libdrm --enable-pic \
     && make -j"$(nproc)" \

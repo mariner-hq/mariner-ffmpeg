@@ -40,7 +40,7 @@ static builds (johnvansickle, BtbN) either lack NVENC or hand the supply
 chain to someone else. Building from the pinned upstream tarball keeps the
 binary fully origin-trusted with exactly the feature set we need.
 
-Known gaps (follow-ups, not blockers): cuda hwaccel decode — needs the CUDA
-SDK at build time (NVENC *encode* works via nv-codec-headers); vdpau is
-not linked. VAAPI is now bundled via source-built libva (static, because
-Debian trixie ships no static libva).
+Known gaps (follow-ups, not blockers): CUDA *filters* (scale_cuda, tonemap_cuda,
+HDR mapping) need the CUDA SDK at build time and are not linked; vdpau is
+not linked. Decode is covered: VAAPI (source-built libva, static) + CUVID/NVDEC
+(via nv-codec-headers).
