@@ -1,15 +1,21 @@
 # mariner-ffmpeg — publish workflow.
 #
-# Builds the static ffmpeg + ffprobe artifact (this repo's Dockerfile) and
-# pushes it to GHCR as `ghcr.io/mariner-hq/mariner-ffmpeg:<version>`.
+# Builds the ffmpeg + ffprobe artifact (this repo's Dockerfile), smoke-tests
+# it, then pushes it to GHCR as
+# `ghcr.io/mariner-hq/mariner-ffmpeg:<ffmpeg version>`.
 #
 # This runs RARELY — manually, or whenever the ffmpeg pin is bumped. The
 # mariner repo's publish workflow does NOT depend on this workflow running;
 # it only requires the artifact image to exist (run this once per ffmpeg
 # version before the first app publish). The app Dockerfile pulls the
 # binaries from this image via `COPY --from`, so app publishes never
-# recompile ffmpeg. The same artifact later feeds the single-binary tarball
-# (MAR-040).
+# recompile ffmpeg.
+#
+# The tag is derived from ENV FFMPEG_VERSION, so re-running this workflow
+# REPLACES that tag. That is intentional: the artifact's contract (codecs,
+# driver floor) can be corrected without an ffmpeg version bump — e.g. the
+# NVENC headers move from 13.1 (driver >= 610) to 12.1 (driver >= 530).
+# Update mariner-server's docs when the contract changes.
 
 name: Publish FFmpeg Artifact
 
@@ -45,11 +51,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & Push FFmpeg Image
+      # Load instead of push: the smoke test below must run the exact image
+      # that is about to be published. `load` and `push` are mutually
+      # exclusive in buildx, hence the separate push step.
+      - name: Build (loaded locally for the smoke test)
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          load: true
           tags: ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # No GPU on the runner: this proves the binary loads, every expected
+      # encoder/decoder/filter/hwaccel is compiled in, and the software +
+      # libass paths execute. Hardware encodes stay a manual GPU-host check.
+      - name: Smoke test
+        env:
+          EXPECTED_FFMPEG_VERSION: ${{ steps.pin.outputs.value }}
+        run: ./scripts/smoke.sh "ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}"
+
+      - name: Push FFmpeg image
+        run: docker push "ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}"
