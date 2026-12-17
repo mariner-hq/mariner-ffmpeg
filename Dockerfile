@@ -10,7 +10,11 @@
 # from the host at runtime, same as NVENC).
 #
 # Pinned from upstream, sha256-verified : ffmpeg, dav1d, nv-codec-headers.
-# Build/publish: docker build -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 . && push
+# Multi-arch artifact: linux/amd64 and linux/arm64 share this Dockerfile and
+# are published as one manifest list at the version tag. Build locally with
+# `docker buildx build --platform linux/arm64 .` (native on Apple Silicon).
+# Intel QSV/oneVPL packages are amd64-only; the arm64 build carries VAAPI,
+# V4L2-M2M, NVENC, and the software codecs instead.
 #
 # NVENC API floor: the compiled nv-codec-headers version IS the minimum host
 # driver for *every* NVENC codec (the check runs at encoder-session open, before
@@ -23,6 +27,7 @@
 # CUDA *filters* (scale_cuda/tonemap_cuda) need the CUDA SDK at build time.
 
 FROM debian:trixie-slim AS builder
+ARG TARGETARCH
 
 ENV FFMPEG_VERSION=9.0.1
 # sha256 of https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz (bump together)
@@ -45,10 +50,14 @@ RUN apt-get update \
         build-essential pkg-config nasm yasm meson ninja-build python3 \
         libx264-dev libx265-dev libnuma-dev \
         libmp3lame-dev libopus-dev libvorbis-dev \
-        libva-dev libdrm-dev libvpl-dev \
+        libva-dev libdrm-dev \
         libass-dev libaom-dev \
         ca-certificates curl \
-    && sed -i 's/-lgcc_s/-lgcc/g' /usr/lib/x86_64-linux-gnu/pkgconfig/x265.pc \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        apt-get install -y --no-install-recommends libvpl-dev; \
+    fi \
+    && MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
+    && sed -i 's/-lgcc_s/-lgcc/g' "/usr/lib/${MULTIARCH}/pkgconfig/x265.pc" \
     && rm -rf /var/lib/apt/lists/*
 
 # dav1d — static AV1 decode.
@@ -80,7 +89,10 @@ WORKDIR /tmp/ffmpeg-${FFMPEG_VERSION}
 # driver). libass is the `ass`/`subtitles` filters (subtitle burn-in);
 # libaom-av1 is the software AV1 encoder Mariner's AV1 decode probe needs
 # (it encodes a 10-bit clip to test that the GPU can surface-decode AV1).
-RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig ./configure \
+RUN MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
+    && QSV="" \
+    && if [ "$TARGETARCH" = "amd64" ]; then QSV="--enable-libvpl"; fi \
+    && PKG_CONFIG_PATH="/ffbuild/prefix/lib/pkgconfig:/usr/lib/${MULTIARCH}/pkgconfig" ./configure \
         --prefix=/ffbuild/prefix \
         --disable-doc --disable-debug --disable-ffplay \
         --enable-gpl --enable-version3 \
@@ -90,7 +102,7 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
         --enable-libass \
         --enable-nvenc --enable-ffnvcodec \
         --enable-cuvid --enable-nvdec \
-        --enable-libvpl \
+        $QSV \
         --enable-vaapi --enable-libdrm --enable-pic \
     && make -j"$(nproc)" \
     && make install \
@@ -102,19 +114,25 @@ RUN PKG_CONFIG_PATH=/ffbuild/prefix/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgc
 #    • libva2/libdrm2      VAAPI API + DRM backend
 #    • mesa-va-drivers     AMD radeonsi VAAPI driver
 #    • intel-media-va-driver (iHD)  Intel VAAPI (Gen9+) — the `vaapi` mechanism
-#    • libvpl2             oneVPL *dispatcher* (QSV)
-#    • libmfx-gen1.2       oneVPL GPU implementation the dispatcher loads (QSV)
+#      (amd64 only)
+#    • libvpl2             oneVPL *dispatcher* (QSV, amd64 only)
+#    • libmfx-gen1.2       oneVPL GPU implementation the dispatcher loads
+#      (QSV, amd64 only)
 #    • libass9 + fontconfig + fonts-dejavu-core  the `ass`/`subtitles` filters
 #      need a real font on disk; libass alone cannot render burn-in.
 #    • libaom3             software AV1 encode (10-bit probe clip + API path)
 #    • x264/x265/lame/opus/vorbis runtime libs for the shared builds
 FROM debian:trixie-slim
+ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libva2 libva-drm2 mesa-va-drivers libdrm2 \
-        intel-media-va-driver libvpl2 libmfx-gen1.2 \
         libass9 fontconfig fonts-dejavu-core libaom3 \
         libmp3lame0 libopus0 libvorbis0a libvorbisenc2 libx264-164 libx265-215 \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        apt-get install -y --no-install-recommends \
+            intel-media-va-driver libvpl2 libmfx-gen1.2; \
+    fi \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /ffbuild/prefix/bin/ffmpeg /usr/local/bin/ffmpeg

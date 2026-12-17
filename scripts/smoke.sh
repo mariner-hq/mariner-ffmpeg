@@ -19,6 +19,8 @@ EXPECTED_FFMPEG_VERSION="${EXPECTED_FFMPEG_VERSION:-9.0.1}"
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok()   { printf 'ok: %s\n' "$*"; }
 in_image() { docker run --rm --entrypoint bash "$IMAGE" -lc "$1"; }
+ARCH="$(docker image inspect --format '{{.Architecture}}' "$IMAGE")"
+echo "image architecture: $ARCH"
 
 # ── 1. binaries load (a missing runtime lib fails here, before the lists) ────
 in_image 'ffmpeg -version >/dev/null && ffprobe -version >/dev/null' \
@@ -52,27 +54,32 @@ check_list() {
     ok "$label: $*"
 }
 
-check_list "encoders" 'ffmpeg -hide_banner -encoders' \
-    libx264 libx265 libaom-av1 \
-    h264_nvenc hevc_nvenc av1_nvenc \
-    h264_vaapi hevc_vaapi av1_vaapi \
-    h264_qsv hevc_qsv h264_v4l2m2m
+encoders=(libx264 libx265 libaom-av1
+    h264_nvenc hevc_nvenc av1_nvenc
+    h264_vaapi hevc_vaapi av1_vaapi
+    h264_v4l2m2m)
+decoders=(h264_cuvid hevc_cuvid av1_cuvid vp9_cuvid)
+hwaccels_expected=(cuda vaapi)
+if [ "$ARCH" = "amd64" ]; then
+    encoders+=(h264_qsv hevc_qsv)
+    decoders+=(h264_qsv hevc_qsv av1_qsv)
+    hwaccels_expected+=(qsv)
+fi
 
-check_list "decoders" 'ffmpeg -hide_banner -decoders' \
-    h264_cuvid hevc_cuvid av1_cuvid vp9_cuvid \
-    h264_qsv hevc_qsv av1_qsv
+check_list "encoders" 'ffmpeg -hide_banner -encoders' "${encoders[@]}"
+check_list "decoders" 'ffmpeg -hide_banner -decoders' "${decoders[@]}"
 
 check_list "filters" 'ffmpeg -hide_banner -filters' ass subtitles
 
 # `-hwaccels` prints one bare name per line (no surrounding columns).
 hwaccels="$(in_image 'ffmpeg -hide_banner -hwaccels')"
-for token in cuda vaapi qsv; do
+for token in "${hwaccels_expected[@]}"; do
     grep -qx "$token" <<<"$hwaccels" || {
         printf '%s\n' "$hwaccels" >&2
         fail "hwaccels: missing '$token'"
     }
 done
-ok "hwaccels: cuda vaapi qsv"
+ok "hwaccels: ${hwaccels_expected[*]}"
 
 # ── 3. software encode paths (no GPU needed) ────────────────────────────────
 in_image 'ffmpeg -v error -f lavfi -i testsrc=d=0.2:s=320x180:r=30 \

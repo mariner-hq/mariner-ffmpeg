@@ -5,7 +5,8 @@ distribution pipeline.
 
 Builds `ffmpeg` + `ffprobe` from upstream source (ffmpeg.org tarball,
 sha256-pinned) with the codec/hwaccel set Mariner needs, and publishes them
-as a GHCR image: `ghcr.io/mariner-hq/mariner-ffmpeg:<ffmpeg version>`.
+as a multi-arch GHCR image: `ghcr.io/mariner-hq/mariner-ffmpeg:<ffmpeg
+version>` with `linux/amd64` and `linux/arm64` manifests.
 
 The binaries are **not fully static**. Codecs and system libraries link
 against Debian trixie (`libva`, `libass`, `libaom`, x264/x265, …), and the
@@ -27,7 +28,7 @@ libraries (list below); it does not inherit this image's layers.
 | Software encode | `libx264`, `libx265`, `libaom-av1`, `aac`, `libmp3lame`, `libopus`, `libvorbis` |
 | NVIDIA | `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`; `h264/hevc/av1/vp9` cuvid decode |
 | VAAPI (AMD + Intel) | `h264_vaapi`, `hevc_vaapi`, `av1_vaapi`; VAAPI decode |
-| Intel QSV | `h264_qsv`, `hevc_qsv` (encode + decode) |
+| Intel QSV | `h264_qsv`, `hevc_qsv` (encode + decode) — **amd64 only** |
 | V4L2 M2M | `h264_v4l2m2m` (ARM / Raspberry Pi) |
 | Subtitles | `ass` + `subtitles` filters (libass, for burn-in) |
 | AV1 decode | `libdav1d` (software) + native |
@@ -73,15 +74,21 @@ libmp3lame0 libopus0 libvorbis0a libvorbisenc2 libx264-164 libx265-215
 `intel-media-va-driver` and `intel-media-va-driver-non-free` conflict (both
 ship `iHD_drv_video.so`); this project uses the main one only. NVIDIA needs
 no runtime packages — driver libraries come from the host via the container
-toolkit.
+toolkit. On `linux/arm64`, Debian has no Intel VAAPI/QSV packages, so the
+Dockerfile gates `intel-media-va-driver`, `libvpl-dev`, `libvpl2`,
+`libmfx-gen1.2`, and `--enable-libvpl` to `TARGETARCH=amd64`; arm64 ships
+VAAPI, V4L2-M2M, NVENC/NVDEC, and the software codecs.
 
 ## Publish
 
 Run the **Publish FFmpeg Artifact** workflow manually
-(`Actions → Publish FFmpeg Artifact → Run workflow`). It builds the image,
-loads it locally, runs `scripts/smoke.sh` (binaries load, encoder/decoder/
-filter/hwaccel surface, software encodes, libass burn-in), and only then
-pushes the tag.
+(`Actions → Publish FFmpeg Artifact → Run workflow`). It builds each
+architecture on its native GitHub-hosted runner (`ubuntu-latest` for amd64,
+`ubuntu-24.04-arm` for arm64), loads the image locally, runs
+`scripts/smoke.sh` (binaries load, encoder/decoder/filter/hwaccel surface,
+software encodes, libass burn-in; QSV checks only on amd64), pushes each
+arch by digest, and merges the two digests into the version tag's
+multi-arch manifest list.
 
 The smoke test is GPU-free by design. Hardware init/encode checks need a GPU
 host and stay manual:
@@ -100,7 +107,14 @@ change, never a build input.
 ## Local build
 
 ```sh
-docker build -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 .
+# Native Apple Silicon / ARM host
+docker buildx build --platform linux/arm64 \
+  -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 --load .
+./scripts/smoke.sh ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1
+
+# amd64 host (or cross-build with QEMU for a local check)
+docker buildx build --platform linux/amd64 \
+  -t ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1 --load .
 ./scripts/smoke.sh ghcr.io/mariner-hq/mariner-ffmpeg:9.0.1
 ```
 

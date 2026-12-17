@@ -1,7 +1,8 @@
 # mariner-ffmpeg — publish workflow.
 #
-# Builds the ffmpeg + ffprobe artifact (this repo's Dockerfile), smoke-tests
-# it, then pushes it to GHCR as
+# Builds the ffmpeg + ffprobe artifact (this repo's Dockerfile) for
+# linux/amd64 and linux/arm64 as one multi-arch manifest list, smoke-tests
+# each architecture natively, then pushes it to GHCR as
 # `ghcr.io/mariner-hq/mariner-ffmpeg:<ffmpeg version>`.
 #
 # This runs RARELY — manually, or whenever the ffmpeg pin is bumped. The
@@ -13,9 +14,13 @@
 #
 # The tag is derived from ENV FFMPEG_VERSION, so re-running this workflow
 # REPLACES that tag. That is intentional: the artifact's contract (codecs,
-# driver floor) can be corrected without an ffmpeg version bump — e.g. the
-# NVENC headers move from 13.1 (driver >= 610) to 12.1 (driver >= 530).
-# Update mariner-server's docs when the contract changes.
+# driver floor, architectures) can be corrected without an ffmpeg version
+# bump — e.g. the NVENC headers move from 13.1 (driver >= 610) to 12.1
+# (driver >= 530). Update mariner-server's docs when the contract changes.
+#
+# Each architecture builds on its own native GitHub-hosted runner so the
+# ffmpeg compile and smoke test never run under QEMU. Per-arch digests are
+# pushed first and merged into the version tag by the final job.
 
 name: Publish FFmpeg Artifact
 
@@ -27,8 +32,11 @@ permissions:
   packages: write
 
 jobs:
-  build-ffmpeg:
+  meta:
+    name: Read pinned ffmpeg version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pin.outputs.value }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -41,6 +49,24 @@ jobs:
         run: |
           echo "value=$(grep -E '^ENV FFMPEG_VERSION=' Dockerfile | head -n1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
+  build:
+    name: Build & smoke (${{ matrix.platform }})
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -52,24 +78,98 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Load instead of push: the smoke test below must run the exact image
-      # that is about to be published. `load` and `push` are mutually
-      # exclusive in buildx, hence the separate push step.
+      # that is about to be published. Native runners mean no emulation here.
       - name: Build (loaded locally for the smoke test)
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: ${{ matrix.platform }}
           load: true
-          tags: ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: mariner-ffmpeg:smoke-${{ matrix.arch }}
+          cache-from: type=gha,scope=ffmpeg-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=ffmpeg-${{ matrix.arch }}
 
       # No GPU on the runner: this proves the binary loads, every expected
       # encoder/decoder/filter/hwaccel is compiled in, and the software +
       # libass paths execute. Hardware encodes stay a manual GPU-host check.
+      # smoke.sh expects QSV only on amd64 (Intel packages are amd64-only).
       - name: Smoke test
         env:
-          EXPECTED_FFMPEG_VERSION: ${{ steps.pin.outputs.value }}
-        run: ./scripts/smoke.sh "ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}"
+          EXPECTED_FFMPEG_VERSION: ${{ needs.meta.outputs.version }}
+        run: ./scripts/smoke.sh "mariner-ffmpeg:smoke-${{ matrix.arch }}"
 
-      - name: Push FFmpeg image
-        run: docker push "ghcr.io/mariner-hq/mariner-ffmpeg:${{ steps.pin.outputs.value }}"
+      # Push a single-platform manifest by digest; the merge job below turns
+      # the two digests into the tagged multi-arch manifest list. Provenance
+      # is disabled here so the digest is the image manifest itself (not an
+      # index that would nest an attestation manifest inside the merge).
+      - name: Push image by digest
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          outputs: type=image,name=ghcr.io/mariner-hq/mariner-ffmpeg,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=ffmpeg-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=ffmpeg-${{ matrix.arch }}
+
+      - name: Export digest
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          echo "${{ steps.push.outputs.digest }}" > "${{ runner.temp }}/digests/${{ matrix.arch }}.txt"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Publish multi-arch manifest
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Create multi-arch manifest
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sources=()
+          for f in "${{ runner.temp }}/digests"/*.txt; do
+            sources+=("ghcr.io/mariner-hq/mariner-ffmpeg@$(cat "$f")")
+          done
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "expected 2 architecture digests, got ${#sources[@]}" >&2
+            exit 1
+          fi
+          docker buildx imagetools create \
+            -t "ghcr.io/mariner-hq/mariner-ffmpeg:${VERSION}" \
+            "${sources[@]}"
+
+      - name: Verify multi-arch manifest
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect \
+            "ghcr.io/mariner-hq/mariner-ffmpeg:${VERSION}"
