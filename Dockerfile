@@ -25,6 +25,8 @@
 #
 # Known gaps: vdpau not linked; Vulkan decode not built (no shipped use case);
 # CUDA *filters* (scale_cuda/tonemap_cuda) need the CUDA SDK at build time.
+# HDR tone mapping uses the CPU zscale (libzimg) + tonemap chain; GPU filters
+# (libplacebo/CUDA) are deliberately not built yet.
 
 FROM debian:trixie-slim AS builder
 ARG TARGETARCH
@@ -51,7 +53,7 @@ RUN apt-get update \
         libx264-dev libx265-dev libnuma-dev \
         libmp3lame-dev libopus-dev libvorbis-dev \
         libva-dev libdrm-dev \
-        libass-dev libaom-dev \
+        libass-dev libaom-dev libzimg-dev \
         ca-certificates curl \
     && if [ "$TARGETARCH" = "amd64" ]; then \
         apt-get install -y --no-install-recommends libvpl-dev; \
@@ -100,6 +102,7 @@ RUN MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
         --enable-libdav1d --enable-libmp3lame --enable-libopus --enable-libvorbis \
         --enable-libaom \
         --enable-libass \
+        --enable-libzimg \
         --enable-nvenc --enable-ffnvcodec \
         --enable-cuvid --enable-nvdec \
         $QSV \
@@ -120,6 +123,7 @@ RUN MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
 #      (QSV, amd64 only)
 #    • libass9 + fontconfig + fonts-dejavu-core  the `ass`/`subtitles` filters
 #      need a real font on disk; libass alone cannot render burn-in.
+#    • libzimg2            HDR tone mapping (`zscale` filter; paired with tonemap)
 #    • libaom3             software AV1 encode (10-bit probe clip + API path)
 #    • x264/x265/lame/opus/vorbis runtime libs for the shared builds
 FROM debian:trixie-slim
@@ -127,7 +131,7 @@ ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libva2 libva-drm2 mesa-va-drivers libdrm2 \
-        libass9 fontconfig fonts-dejavu-core libaom3 \
+        libass9 fontconfig fonts-dejavu-core libaom3 libzimg2 \
         libmp3lame0 libopus0 libvorbis0a libvorbisenc2 libx264-164 libx265-215 \
     && if [ "$TARGETARCH" = "amd64" ]; then \
         apt-get install -y --no-install-recommends \
