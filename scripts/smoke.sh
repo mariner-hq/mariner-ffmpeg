@@ -69,7 +69,7 @@ fi
 check_list "encoders" 'ffmpeg -hide_banner -encoders' "${encoders[@]}"
 check_list "decoders" 'ffmpeg -hide_banner -decoders' "${decoders[@]}"
 
-check_list "filters" 'ffmpeg -hide_banner -filters' ass subtitles
+check_list "filters" 'ffmpeg -hide_banner -filters' ass subtitles zscale tonemap
 
 # `-hwaccels` prints one bare name per line (no surrounding columns).
 hwaccels="$(in_image 'ffmpeg -hide_banner -hwaccels')"
@@ -97,6 +97,14 @@ in_image 'ffmpeg -v error -f lavfi -i testsrc=d=0.2:s=320x180:r=30 \
     -c:v libaom-av1 -cpu-used 8 -b:v 200k -pix_fmt yuv420p10le -f null -' \
     || fail "libaom-av1 10-bit encode"
 ok "libaom-av1 10-bit encode"
+
+# HDR -> SDR tone-map chain: generate a tiny 10-bit BT.2020/PQ clip and run
+# it through the same zscale + tonemap shape Mariner uses. This proves both
+# libzimg linkage and the filter graph execute together.
+in_image 'ffmpeg -v error -f lavfi -i testsrc=d=0.2:s=320x180:r=30 \
+    -vf "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion,format=yuv420p" \
+    -frames:v 5 -f null -' || fail "HDR zscale/tonemap chain"
+ok "HDR zscale/tonemap chain"
 
 # ── 4. libass burn-in (the `subtitles` filter + a real font) ────────────────
 in_image 'fc-match -f "%{file}\n" sans | grep -qi dejavu' \

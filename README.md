@@ -31,12 +31,15 @@ libraries (list below); it does not inherit this image's layers.
 | Intel QSV | `h264_qsv`, `hevc_qsv` (encode + decode) — **amd64 only** |
 | V4L2 M2M | `h264_v4l2m2m` (ARM / Raspberry Pi) |
 | Subtitles | `ass` + `subtitles` filters (libass, for burn-in) |
+| HDR tone mapping | `zscale` (libzimg) + `tonemap` filters for HDR -> SDR |
 | AV1 decode | `libdav1d` (software) + native |
 
 Deliberately not built: Vulkan decode (no shipped use case yet), `libvpx`
 (VP8/VP9 encode is exposed by the API but runs with default settings that are
 too slow for live streaming — the server should reject those codecs rather
-than spawn a doomed encode), vdpau, CUDA filters.
+than spawn a doomed encode), vdpau, libplacebo/CUDA filters. HDR tone mapping
+uses the CPU `zscale`/`tonemap` chain; full-GPU tone mapping remains a future
+investigation.
 
 ### NVENC driver floor (important)
 
@@ -68,6 +71,7 @@ intel-media-va-driver                          #   Intel VAAPI driver (main, no 
 libvpl2 libmfx-gen1.2                          # QSV: dispatcher + GPU implementation
 libass9 fontconfig fonts-dejavu-core           # libass filters + a real font
 libaom3                                        # software AV1 encode
+libzimg2                                       # HDR tone mapping (zscale filter)
 libmp3lame0 libopus0 libvorbis0a libvorbisenc2 libx264-164 libx265-215
 ```
 
