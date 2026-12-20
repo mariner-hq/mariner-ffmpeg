@@ -6,6 +6,9 @@
 </p>
 <h1 align="center">Mariner FFmpeg</h1>
 
+<p align="center"><strong>Your media. Your server. Your rules, forever.</strong></p>
+<p align="center"><a href="https://github.com/mariner-hq">Mariner</a> · <a href="https://github.com/mariner-hq/mariner-docs">Documentation</a> · <a href="https://github.com/mariner-hq/mariner/releases">Releases</a> · <a href="https://github.com/mariner-hq/mariner-docs/blob/main/docs/roadmap.md">Roadmap</a></p>
+
 The FFmpeg and ffprobe distribution used by the [Mariner Server](https://github.com/mariner-hq/mariner) Docker image.
 
 This repository builds FFmpeg from pinned upstream sources with the codecs, filters and hardware acceleration support required by Mariner.
@@ -40,10 +43,15 @@ Hardware availability depends on the architecture, host drivers and physical dev
 
 FFmpeg is built independently of the Mariner server so application releases can reuse a tested media toolchain.
 
-[Build instructions](BUILD.md#local-build) · [Codec support](BUILD.md#feature-set) · [Runtime dependencies](BUILD.md#runtime-dependencies-consumer-image) · [Publishing](BUILD.md#publish)
+[Contribute](CONTRIBUTING.md) · [Build instructions](BUILD.md#local-build) · [Codec support](BUILD.md#feature-set) · [Runtime dependencies](BUILD.md#runtime-dependencies-consumer-image) · [Publishing](BUILD.md#publish)
 
 ---
 
-*Every movie night depends on a lot of work nobody should have to think about.*
-
-[Behind the lighthouse](https://github.com/mariner-hq#behind-the-lighthouse)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/logo.svg">
+    <img src=".github/logo-light.svg" width="40" alt="">
+  </picture>
+</p>
+<p align="center"><strong>Built by one Mariner, for the rest of us.</strong></p>
+<p align="center"><a href="https://github.com/mariner-hq#behind-the-lighthouse">Behind the Lighthouse</a> · <a href="https://github.com/mariner-hq/.github/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/sponsors/mariner-hq">Support Mariner</a> · <a href="https://github.com/mariner-hq/.github/blob/main/SECURITY.md">Security</a></p>
