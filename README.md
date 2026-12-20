@@ -4,14 +4,46 @@
     <img src=".github/logo-light.svg" width="96" alt="Port Light, the Mariner lighthouse">
   </picture>
 </p>
-<h1 align="center">FFmpeg for Mariner</h1>
+<h1 align="center">Mariner FFmpeg</h1>
 
-When a film plays on one screen but won’t open on another, these are the tools Mariner reaches for. `ffprobe` reads the tracks. `ffmpeg` converts what the player needs, from audio to burnt-in subtitles.
+The FFmpeg and ffprobe distribution used by the [Mariner Server](https://github.com/mariner-hq/mariner) Docker image.
 
-**Installing Mariner?** The [Docker image](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/docker.md) includes both tools. For the [standalone server](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/binary.md), install FFmpeg on the host instead.
+This repository builds FFmpeg from pinned upstream sources with the codecs, filters and hardware acceleration support required by Mariner.
 
-## For maintainers
+**Installing Mariner?** The [Docker image](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/docker.md) already includes everything you need.
 
-We build from a checksum-pinned source archive for `linux/amd64` and `linux/arm64`. The binaries use Debian shared libraries so the video drivers can load at runtime. The server image copies the binaries and installs the matching libraries.
+## Distribution
 
-[Build and test locally](BUILD.md#local-build) · [Codec support](BUILD.md#feature-set) · [Runtime libraries](BUILD.md#runtime-dependencies-consumer-image) · [Publish](BUILD.md#publish)
+```text
+ghcr.io/mariner-hq/mariner-ffmpeg
+```
+
+| Architecture | Availability |
+|---|---|
+| Linux amd64 | Supported |
+| Linux arm64 | Supported |
+
+The binaries use Debian shared libraries and matching runtime dependencies, allowing hardware drivers to load at runtime.
+
+## Capabilities
+
+- H.264, HEVC and AV1 encoding and decoding
+- NVIDIA NVENC and NVDEC
+- Intel Quick Sync and VAAPI
+- AMD VAAPI
+- V4L2 M2M
+- HDR tone mapping and subtitle rendering
+
+Hardware availability depends on the architecture, host drivers and physical device.
+
+## Building and publishing
+
+FFmpeg is built independently of the Mariner server so application releases can reuse a tested media toolchain.
+
+[Build instructions](BUILD.md#local-build) · [Codec support](BUILD.md#feature-set) · [Runtime dependencies](BUILD.md#runtime-dependencies-consumer-image) · [Publishing](BUILD.md#publish)
+
+---
+
+*Every movie night depends on a lot of work nobody should have to think about.*
+
+[Behind the lighthouse](https://github.com/mariner-hq#behind-the-lighthouse)
